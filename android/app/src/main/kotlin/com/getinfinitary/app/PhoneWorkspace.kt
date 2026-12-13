@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -358,10 +359,10 @@ fun PhoneWorkspace(
                         }
                         side(rail, Modifier.weight(1f).fillMaxWidth())
                     }
-                    HomeColumn(session, panels, draft, stage, bodies, scene, focus.focus, recordShown, haze, frosted, over("message-box", 24.dp), pagerKeys, { sheet = PhoneSheet.Conversation }, Modifier.weight(1f))
+                    HomeColumn(session, panels, draft, stage, bodies, scene, focus.focus, recordShown, haze, frosted, over("message-box", 24.dp), pagerKeys, { sheet = PhoneSheet.Conversation }, keys, Modifier.weight(1f))
                 }
             } else when (shown) {
-                PhoneTab.Home -> HomeColumn(session, panels, draft, stage, bodies, scene, focus.focus, recordShown, haze, frosted, over("message-box", 24.dp), pagerKeys, { sheet = PhoneSheet.Conversation }, Modifier.weight(1f))
+                PhoneTab.Home -> HomeColumn(session, panels, draft, stage, bodies, scene, focus.focus, recordShown, haze, frosted, over("message-box", 24.dp), pagerKeys, { sheet = PhoneSheet.Conversation }, keys, Modifier.weight(1f))
                 else -> side(shown, Modifier.weight(1f).fillMaxWidth())
             }
         }
@@ -489,12 +490,16 @@ private fun HomeColumn(
     over: OverScene?,
     pagerKeys: PagerKeys,
     openConversation: () -> Unit,
+    /** The workspace's focus, which takes the focus back from a field whose keyboard a card or the message box puts down. */
+    keys: FocusRequester,
     modifier: Modifier,
 ) {
     var inView by remember { mutableStateOf<com.getinfinitary.kit.PhoneCard?>(null) }
-    Column(modifier.fillMaxHeight().imePadding()) {
-        HomeStage(session, stage, bodies, scene, focus, Modifier.weight(1f), panels, pagerKeys) { inView = it }
-        MessageBox(session, draft, focus, { PhoneMessageCard.visible(inView, recordShown) }, haze, frosted, over, openConversation)
+    CompositionLocalProvider(LocalWorkspaceFocus provides keys) {
+        Column(modifier.fillMaxHeight().imePadding()) {
+            HomeStage(session, stage, bodies, scene, focus, Modifier.weight(1f), panels, pagerKeys) { inView = it }
+            MessageBox(session, draft, focus, { PhoneMessageCard.visible(inView, recordShown) }, haze, frosted, over, openConversation)
+        }
     }
 }
 

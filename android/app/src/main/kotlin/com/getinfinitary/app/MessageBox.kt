@@ -11,10 +11,13 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -45,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -95,8 +99,10 @@ private const val READING_MS = 15_000L
  * the message stands as the newest round marked sending; a refusal puts the words and photos back. Ctrl or Meta with
  * Enter sends from a keyboard; dictation is the keyboard's own. For a minute after the computer names the newest
  * message, a revert icon beside it takes it back, and a long press on it (or the context-menu key) offers Revert and
- * Edit, whose send replaces it (docs/android.md, "The message box and the Conversation").
+ * Edit, whose send replaces it (docs/android.md, "The message box and the Conversation"). While the box holds the
+ * software keyboard, the keyboard-down button sits just before send, on send's center line.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MessageBox(
     session: PhoneSession, draft: MessageDraft, focus: String?, cardInView: () -> String?, haze: HazeState, frosted: Boolean, over: OverScene?,
@@ -119,6 +125,8 @@ fun MessageBox(
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf<String?>(null) }
+    var focused by remember { mutableStateOf(false) }
+    val hides = focused && WindowInsets.isImeVisible
 
     val turn = remember(lastTurn) { lastTurn?.let { runCatching { PhoneLastTurn.read(it) }.getOrNull() } }
     // The sent words stand as the newest round until the computer's own last turn moves past the mark taken at the tap.
@@ -273,13 +281,16 @@ fun MessageBox(
                         },
                         textStyle = PhoneFonts.body.copy(color = palette.text), cursorBrush = SolidColor(palette.accent),
                         maxLines = 6,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp).focusRequester(input).testTag("message-input").onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && (event.isCtrlPressed || event.isMetaPressed)) {
-                                send(); true
-                            } else false
-                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp).focusRequester(input).testTag("message-input")
+                            .onFocusChanged { focused = it.isFocused }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && (event.isCtrlPressed || event.isMetaPressed)) {
+                                    send(); true
+                                } else false
+                            },
                     )
                 }
+                if (hides) HideKeyboardButton(circle = 40.dp, width = 44.dp, height = 40.dp)
                 IconButton(
                     onClick = ::send, enabled = canSend,
                     modifier = Modifier.size(40.dp).background(if (canSend) palette.accent else palette.raised, CircleShape)
