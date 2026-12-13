@@ -177,7 +177,7 @@
   "devicesJoinYourAccount": "Tu cuenta",
   "devicesKeepsOwnCopy": "Ejecuta su propia copia de Infinitary",
   "devicesMoveCheckAddress": "Comprobar",
-  "devicesMoveDestinationSsh": "{computer} usa SSH ahora. Después de la mudanza, sus tareas existentes se conectarán localmente sin esa conexión SSH.",
+  "devicesMoveDestinationSsh": "{computer} usa SSH ahora. Después de la mudanza, el primer oficial de allí asume su trabajo y ya no necesita una conexión SSH con él.",
   "devicesMoveGiveAddress": "Indicar otra dirección",
   "devicesMoveGivenAddressReached": "{name} respondió en {address}. Tus dispositivos probarán primero esta dirección después del traslado.",
   "devicesMoveListed": "Listando los archivos del registro de tu primer oficial para copiarlos a {computer}: {count} encontrados hasta ahora.",

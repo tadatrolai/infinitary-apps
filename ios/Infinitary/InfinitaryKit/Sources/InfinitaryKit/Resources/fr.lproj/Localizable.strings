@@ -1617,7 +1617,7 @@
 "devicesJoinYourAccount" = "Votre compte";
 "devicesKeepsOwnCopy" = "Exécute sa propre copie d’Infinitary";
 "devicesMoveCheckAddress" = "Vérifier";
-"devicesMoveDestinationSsh" = "%1$@ utilise actuellement SSH. Après le déplacement, ses tâches existantes se connecteront localement, sans cette connexion SSH.";
+"devicesMoveDestinationSsh" = "%1$@ utilise actuellement SSH. Après le déplacement, le second y reprend son travail et n’a plus besoin d’une connexion SSH vers lui.";
 "devicesMoveGiveAddress" = "Indiquer une autre adresse";
 "devicesMoveGivenAddressReached" = "%2$@ a répondu à l’adresse %1$@. Après le transfert, vos appareils essaieront cette adresse en premier.";
 "devicesMoveListed" = "Liste des fichiers de la fiche de votre second à copier sur %1$@ : %2$@ trouvés pour l’instant.";

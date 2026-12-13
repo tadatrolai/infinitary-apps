@@ -1617,7 +1617,7 @@
 "devicesJoinYourAccount" = "Tài khoản của bạn";
 "devicesKeepsOwnCopy" = "Chạy một bản sao Infinitary riêng";
 "devicesMoveCheckAddress" = "Kiểm tra";
-"devicesMoveDestinationSsh" = "Hiện %1$@ dùng SSH. Sau khi chuyển, các tác vụ hiện có sẽ kết nối ngay trên máy mà không cần kết nối SSH này.";
+"devicesMoveDestinationSsh" = "Hiện %1$@ dùng SSH. Sau khi chuyển, thuyền phó ở đó tiếp quản công việc của máy và không cần kết nối SSH tới máy nữa.";
 "devicesMoveGiveAddress" = "Nhập địa chỉ khác";
 "devicesMoveGivenAddressReached" = "%2$@ đã phản hồi tại %1$@. Sau khi chuyển, các thiết bị của bạn sẽ thử địa chỉ này trước.";
 "devicesMoveListed" = "Đang liệt kê các tệp trong hồ sơ của thuyền phó để sao chép sang %1$@: đến giờ đã tìm thấy %2$@.";

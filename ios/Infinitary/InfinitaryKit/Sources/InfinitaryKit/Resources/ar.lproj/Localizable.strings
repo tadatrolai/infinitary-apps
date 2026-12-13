@@ -1617,7 +1617,7 @@
 "devicesJoinYourAccount" = "حسابك";
 "devicesKeepsOwnCopy" = "يشغّل نسخة خاصة به من Infinitary";
 "devicesMoveCheckAddress" = "تحقّق";
-"devicesMoveDestinationSsh" = "يستخدم %1$@ اتصال SSH الآن. بعد النقل، ستتصل مهامه الحالية محليًا من دون اتصال SSH هذا.";
+"devicesMoveDestinationSsh" = "يستخدم %1$@ اتصال SSH الآن. بعد النقل، يتولى نائب القبطان هناك عمله ولا يحتاج إلى اتصال SSH به.";
 "devicesMoveGiveAddress" = "إدخال عنوان آخر";
 "devicesMoveGivenAddressReached" = "استجاب %2$@ على العنوان %1$@. ستجرّب أجهزتك هذا العنوان أولًا بعد النقل.";
 "devicesMoveListed" = "يجري سرد ملفات سجل نائب القبطان لنسخها إلى %1$@: عُثر على %2$@ حتى الآن.";

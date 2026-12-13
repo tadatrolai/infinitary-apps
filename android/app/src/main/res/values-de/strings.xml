@@ -1907,7 +1907,7 @@
     <string name="devicesJoinYourAccount">Dein Konto</string>
     <string name="devicesKeepsOwnCopy">Verwendet eine eigene Kopie von Infinitary</string>
     <string name="devicesMoveCheckAddress">Prüfen</string>
-    <string name="devicesMoveDestinationSsh">%1$s verwendet jetzt SSH. Nach dem Umzug verbinden sich die vorhandenen Aufgaben lokal, ohne diese SSH-Verbindung.</string>
+    <string name="devicesMoveDestinationSsh">%1$s verwendet jetzt SSH. Nach dem Umzug übernimmt der erste Offizier dort seine Arbeit und braucht keine SSH-Verbindung mehr dorthin.</string>
     <string name="devicesMoveGiveAddress">Andere Adresse eingeben</string>
     <string name="devicesMoveGivenAddressReached">%2$s hat unter %1$s geantwortet. Nach dem Umzug versuchen deine Geräte es zuerst mit dieser Adresse.</string>
     <string name="devicesMoveListed">Die Dateien im Protokoll deines ersten Offiziers werden aufgelistet, um sie auf %1$s zu kopieren: bisher %2$s gefunden.</string>

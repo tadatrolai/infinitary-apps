@@ -171,7 +171,7 @@
   "devicesJoinYourAccount": "アカウント",
   "devicesKeepsOwnCopy": "専用の Infinitary のコピーで実行中",
   "devicesMoveCheckAddress": "確認",
-  "devicesMoveDestinationSsh": "現在、{computer} は SSH を使用しています。移動後、既存のタスクはこの SSH 接続を使わず、ローカルで接続します。",
+  "devicesMoveDestinationSsh": "現在、{computer} は SSH を使用しています。移動後は、そこで動く一等航海士がその作業を引き継ぎ、SSH 接続は不要になります。",
   "devicesMoveGiveAddress": "別のアドレスを入力",
   "devicesMoveGivenAddressReached": "{name} が {address} で応答しました。移動後、デバイスはこのアドレスを最初に試します。",
   "devicesMoveListed": "{computer} へコピーするため、一等航海士の記録のファイルを一覧にしています。これまでに {count} 件見つかりました。",

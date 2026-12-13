@@ -1617,7 +1617,7 @@
 "devicesJoinYourAccount" = "Sua conta";
 "devicesKeepsOwnCopy" = "Executa sua própria cópia do Infinitary";
 "devicesMoveCheckAddress" = "Verificar";
-"devicesMoveDestinationSsh" = "%1$@ usa SSH agora. Depois da mudança, as tarefas existentes se conectarão localmente, sem essa conexão SSH.";
+"devicesMoveDestinationSsh" = "%1$@ usa SSH agora. Depois da mudança, o imediato de lá assume o trabalho dele e não precisa mais de uma conexão SSH com ele.";
 "devicesMoveGiveAddress" = "Informar outro endereço";
 "devicesMoveGivenAddressReached" = "%2$@ respondeu em %1$@. Após a transferência, seus dispositivos tentarão este endereço primeiro.";
 "devicesMoveListed" = "Listando os arquivos do registro do seu imediato para copiar para %1$@: %2$@ encontrados até agora.";
