@@ -63,7 +63,7 @@ class CardBodyDrawDiagnosis : TalkJourney() {
 
     private fun planRead(words: String) = pageParts().any { it.words == words || it.words.startsWith("$words ") }
 
-    private fun log(line: String) = Log.i(TAG, line)
+    private fun log(line: String) { Log.i(TAG, line) }
 
     private fun diagnose(where: String) {
         eachNode { node ->
