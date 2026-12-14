@@ -101,8 +101,14 @@ class SampleJourney {
         }
 
         // A reply under a card joins its thread with the same fixed answer, and the card turns over to that thread on its back.
+        // Typing focused the reply, and the soft keyboard slides in after it, at times over a second later; the workspace
+        // follows the slide frame by frame (imePadding), so a press while it moves lands beside Send and sends nothing.
+        // Send is pressed only once the keyboard is up and Send holds still.
         compose.onNode(hasTestTag("card-reply") and hasAnyAncestor(photo)).performTextInput("Which is brighter?")
-        compose.onNode(hasTestTag("card-send") and hasAnyAncestor(photo)).performClick()
+        val send = hasTestTag("card-send") and hasAnyAncestor(photo)
+        keyboardUp()
+        holdsStill("Send", send)
+        compose.onNode(send).performClick()
         val back = hasTestTag("card-back")
         waitFor("the reply in the photo card's thread") {
             exists(hasAnyAncestor(back) and hasText("This is a sample, so your message stayed on this phone.", substring = true))
@@ -113,7 +119,7 @@ class SampleJourney {
         // while it moves can land beside the choice and answer nothing: the choice is pressed only once it holds still.
         val sunflowers = hasTestTag("card-action-sunflowers") and hasAnyAncestor(back)
         hideKeyboard()
-        holdsStill(sunflowers)
+        holdsStill("the choice", sunflowers)
         compose.onNode(sunflowers).performClick()
         waitFor("the answered card to leave") { !exists(back) && !exists(photo) }
         key(KeyEvent.KEYCODE_2, KeyEvent.META_CTRL_ON)
@@ -208,13 +214,24 @@ class SampleJourney {
     }
 
     /**
-     * Waits until `matcher`'s node keeps one place on screen for [STILL_MS]: the window reports the keyboard gone before
-     * its slide ends, and the emulator can drop a frame for over a second while the keyboard moves.
+     * Waits until the window makes room for the soft keyboard, which it reports as the keyboard's slide begins, so a
+     * wait for stillness after it sees the whole slide.
      */
-    private fun holdsStill(matcher: SemanticsMatcher) {
+    private fun keyboardUp() {
+        val window = compose.activity.window
+        waitFor("the keyboard to come up") {
+            compose.runOnUiThread { ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+        }
+    }
+
+    /**
+     * Waits until `matcher`'s node keeps one place on screen for [STILL_MS]: the window reports the keyboard's coming or
+     * going before its slide ends, and the emulator can drop a frame for over a second while the keyboard moves.
+     */
+    private fun holdsStill(what: String, matcher: SemanticsMatcher) {
         var place: Rect? = null
         var since = 0L
-        waitFor("the choice to hold still") {
+        waitFor("$what to hold still") {
             val now = SystemClock.uptimeMillis()
             val bounds = compose.onNode(matcher, useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
             if (bounds != place) { place = bounds; since = now }
