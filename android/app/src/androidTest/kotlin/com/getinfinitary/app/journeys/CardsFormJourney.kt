@@ -41,6 +41,8 @@ class CardsFormJourney : Journey() {
         // Android's card head scrolls with the card, so the shown card is told by its own column, which keeps its name.
         val choiceColumn = shownColumn()?.resourceName ?: throw AssertionError("The choice has no column of its own\n${dump()}")
         reveal(By.text(BOUNDARY), "the body's boundary words")
+        // Revealing the words can scroll the head, and its minus, off the card.
+        toTop()
 
         // The card's own controls keep Android's 48 dp touch area, as the iPhone's keep 44 points.
         val least = (48 * instrumentation.targetContext.resources.displayMetrics.density).toInt() - 1
