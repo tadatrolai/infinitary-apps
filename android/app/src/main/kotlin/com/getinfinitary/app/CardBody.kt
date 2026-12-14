@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -93,6 +94,56 @@ class CardBody(
     private val reads = CoroutineScope(loading + Dispatchers.Main)
     private var mounted = false
     private var ready = false
+    /** The last height the page said it drew at, so the log names each new height once. */
+    private var drawnAt = -1
+
+    /**
+     * One moment of the body's birth in the log: the page loaded, the body mounted, its frame ready, its height drawn. A
+     * body that stays blank is read from which of them came, as a person cannot see why a card shows only its title.
+     */
+    private fun moment(what: String) = Log.i(TAG, "${card.id}${if (covering != null) " (cover)" else ""}: $what")
+
+    // ---- Diagnosis only (tmp branch): when the WebView draws, invalidates, resizes, attaches and answers accessibility.
+    private val serial = ++bornBodies
+    private var draws = 0
+    private var invalidations = 0
+    private var asks = 0
+    private var lastDraw = 0L
+    // WebView's own constructor may call an override below before this class's fields are set.
+    private fun diag(what: String) { Log.i("CardBodyDiag", "${runCatching { card.id }.getOrNull()}#$serial: $what") }
+    private val status = object : Runnable {
+        override fun run() {
+            if (closed) return
+            val shown = android.graphics.Rect()
+            val visible = getGlobalVisibleRect(shown)
+            diag("status draws=$draws invalidations=$invalidations asks=$asks size=${width}x$height attached=$isAttachedToWindow shown=$isShown " +
+                "window=${windowVisibility} visible=$visible $shown laidOut=$isLaidOut layerType=$layerType sinceDraw=${if (lastDraw == 0L) -1 else android.os.SystemClock.uptimeMillis() - lastDraw}")
+            main.postDelayed(this, 3_000)
+        }
+    }
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        draws++; lastDraw = android.os.SystemClock.uptimeMillis()
+        if (draws <= 3 || draws % 100 == 0) diag("onDraw #$draws ${width}x$height hw=${canvas.isHardwareAccelerated} clip=${canvas.clipBounds}")
+        super.onDraw(canvas)
+    }
+    override fun postInvalidateOnAnimation() {
+        invalidations++
+        if (invalidations <= 3 || invalidations % 100 == 0) diag("postInvalidateOnAnimation #$invalidations")
+        super.postInvalidateOnAnimation()
+    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); diag("attached") }
+    override fun onDetachedFromWindow() { diag("detached"); super.onDetachedFromWindow() }
+    override fun onVisibilityChanged(changedView: android.view.View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility); diag("visibility $visibility from ${changedView.javaClass.simpleName}")
+    }
+    override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); diag("window visibility $visibility") }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); diag("size ${w}x$h from ${ow}x$oh") }
+    override fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider? {
+        val provider = super.getAccessibilityNodeProvider()
+        asks++
+        if (asks <= 2) diag("accessibility provider ${provider?.javaClass?.simpleName}")
+        return provider
+    }
 
     init {
         settings.javaScriptEnabled = true
@@ -111,6 +162,13 @@ class CardBody(
         isHorizontalScrollBarEnabled = false
         overScrollMode = OVER_SCROLL_NEVER
         webViewClient = Client()
+        webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+                diag("console ${message.messageLevel()} ${message.message()} @${message.lineNumber()}"); return true
+            }
+        }
+        diag("born for ${card.title.length}-letter title, body ${card.body.length} letters")
+        main.postDelayed(status, 1_000)
         check(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) { "This System WebView cannot host a card" }
         WebViewCompat.addWebMessageListener(this, BRIDGE, setOf(ORIGIN)) { _, message, _, isMainFrame, reply ->
             // The opaque frame never reaches native code, even if a WebView gave it the listener.
@@ -120,6 +178,7 @@ class CardBody(
     }
 
     fun close() {
+        diag("close")
         closed = true
         loading.cancel()
         main.removeCallbacksAndMessages(null)
@@ -167,6 +226,7 @@ class CardBody(
         } else fields["expanded"] = covering.json
         evaluateJavascript("window.phoneCard.mount(${PhoneJson.write(JsonObject(fields))})", null)
         mounted = true
+        moment("mounted")
     }
 
     /** Where the part stood when its cover closed, so the card's own part goes there too. */
@@ -180,6 +240,7 @@ class CardBody(
         val asked = runCatching { PhoneJson.parse(message.data ?: return) }.getOrNull() ?: return
         val id = asked["id"].numeric ?: return
         val payload = asked["message"]
+        diag("message ${payload["type"].text}")
         fun answer(value: JsonElement?, error: String? = null) {
             if (closed) return
             val fields = mutableMapOf<String, JsonElement>("id" to JsonPrimitive(id), "ok" to JsonPrimitive(error == null))
@@ -196,6 +257,13 @@ class CardBody(
             "answers" -> { payload["reading"]?.let(events::answers); answer(null) }
             "drawn" -> {
                 val height = (payload["height"].numeric ?: 48.0).coerceIn(48.0, 100_000.0)
+                if (height.toInt() != drawnAt) {
+                    drawnAt = height.toInt(); moment("drawn at $drawnAt")
+                    val asked = android.os.SystemClock.uptimeMillis()
+                    postVisualStateCallback(asked, object : VisualStateCallback() {
+                        override fun onComplete(requestId: Long) { diag("visual state at ${drawnAt} after ${android.os.SystemClock.uptimeMillis() - requestId} ms") }
+                    })
+                }
                 events.drawn(height.toInt())
                 answer(null)
             }
@@ -222,7 +290,7 @@ class CardBody(
                 }
             }
             "mac-only" -> { events.notice(PhoneMessages.`phoneCardsDoThisOn`(`computer` = PhoneMessages.`phoneJoinYourComputer`())); answer(null) }
-            "ready" -> { ready = true; answer(null) }
+            "ready" -> { ready = true; moment("ready"); answer(null) }
             "image", "demo", "log" -> { payload?.let(events::present); answer(null) }
             "sound" -> {
                 // The page checked the clip is one this card's body names; this checks it is a minted clip's name once more.
@@ -267,9 +335,16 @@ class CardBody(
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
 
-        override fun onPageFinished(view: WebView, url: String) { if (!closed) mount() }
+        override fun onPageCommitVisible(view: WebView, url: String) { diag("page commit visible") }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (closed) return
+            moment("page finished")
+            mount()
+        }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            diag("render process gone crash=${detail.didCrash()}")
             main.post { WebRenderer.gone() }
             return true
         }
@@ -277,6 +352,8 @@ class CardBody(
 
     companion object {
         const val ORIGIN = "https://appassets.androidplatform.net"
+        private const val TAG = "CardBody"
+        private var bornBodies = 0
         private val SOUND = Regex("^app-frame://media/[A-Za-z0-9_-]{1,64}-[0-9a-f]{32}\\.(m4a|mp3|wav)$")
 
         /**
