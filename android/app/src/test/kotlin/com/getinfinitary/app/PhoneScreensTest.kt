@@ -853,7 +853,8 @@ class PhoneScreensTest {
 
     @Test fun theMessageBoxShowsTheLastTwoRoundsAndSendsTheWords() {
         val computer = StandInComputer(mapOf(PhoneRequest.`lastTurn`.raw to conversation["lastTurn"]!!))
-        inReach(computer)
+        // An empty stage: over a card only the newest round shows (INF-13077).
+        inReach(computer, cards = JsonArray(emptyList()))
         compose.onNodeWithText(conversation["lastTurn"]["you"].text!!).assertIsDisplayed()
         compose.onNodeWithText(conversation["lastTurn"]["previous"]["you"].text!!).assertIsDisplayed()
         picture("home-message-box")
@@ -971,7 +972,8 @@ class PhoneScreensTest {
         val computer = StandInComputer(mapOf(
             PhoneRequest.`lastTurn`.raw to conversation["lastTurn"]!!, PhoneRequest.`conversation`.raw to conversation["pages"].list[0],
         ))
-        inReach(computer)
+        // An empty stage: over a card only the newest round shows (INF-13077).
+        inReach(computer, cards = JsonArray(emptyList()))
         until { computer.answer(); compose.onAllNodesWithTag("last-turn-older-card", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("last-turn-older").assertTextContains("Usage this week")
         compose.onNodeWithTag("last-turn-older-you", useUnmergedTree = true).assertTextEquals(PhoneMessages.`shellConversationChose`("Got it"))
@@ -987,6 +989,31 @@ class PhoneScreensTest {
         assertEquals(row.right, answer.right, 1f)
         assertEquals(8 * dp, answer.left - name.right, 1f)
         assertTrue("The answer keeps within 55% of the row: $answer in $row", answer.width <= row.width * 0.55f + 1)
+    }
+
+    /**
+     * INF-13077, the iPhone's rule (`MessageComposer.lastTurn`; docs/ios.md, "Talk and tasks"): while a card is up the
+     * message area shows only the newest round, and once the stage empties the older round shows again. Data: the
+     * conversation page whose older round is the answered card Usage this week, Home's fixture cards, then a cards push
+     * that empties the stage.
+     */
+    @Test fun theMessageAreaShowsOnlyTheNewestRoundWhileACardIsUp() {
+        val computer = StandInComputer(mapOf(
+            PhoneRequest.`lastTurn`.raw to conversation["lastTurn"]!!, PhoneRequest.`conversation`.raw to conversation["pages"].list[0],
+        ))
+        val session = inReach(computer)
+        until { computer.answer(); session.stripRounds.value.getOrNull(1)?.card != null }
+        compose.onNodeWithText("Chart the northern entrance").assertIsDisplayed()
+        compose.onNodeWithTag("last-turn-you", useUnmergedTree = true).assertTextEquals(conversation["lastTurn"]["you"].text!!)
+        compose.onNodeWithTag("last-turn-older").assertDoesNotExist()
+
+        computer.frame("t" to "push", "seq" to 1, "channel" to "inf:cards", "payload" to JsonArray(emptyList()))
+        until {
+            computer.answer(JsonArray(emptyList()))
+            compose.onAllNodesWithTag("last-turn-older-card", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("last-turn-older").assertTextContains("Usage this week")
+        compose.onNodeWithTag("last-turn-you", useUnmergedTree = true).assertTextEquals(conversation["lastTurn"]["you"].text!!)
     }
 
     @Test fun theConversationSheetReadsThePagesOldestFirst() {
@@ -1210,16 +1237,25 @@ class PhoneScreensTest {
         picture("activity-focused-$look")
     }
 
-    /** Home's message box with its last two rounds, a message and a card round, then the conversation sheet they open. */
+    /**
+     * Home's message box over a card, with the newest round alone; then, with the stage emptied, its last two rounds, a
+     * message and a card round; then the conversation sheet they open.
+     */
     private fun pictureMessageBoxAndConversation(look: String, dark: Boolean = false) {
         val page = conversation["pages"].list[0]
         val computer = StandInComputer(mapOf(
             PhoneRequest.`lastTurn`.raw to conversation["lastTurn"]!!, PhoneRequest.`conversation`.raw to page,
         ))
-        inReach(computer, dark = dark)
-        until { computer.answer(); compose.onAllNodesWithTag("last-turn-older-card", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        val session = inReach(computer, dark = dark)
+        until { computer.answer(); session.stripRounds.value.getOrNull(1)?.card != null }
         compose.onNodeWithText(conversation["lastTurn"]["you"].text!!).assertIsDisplayed()
         picture("home-message-box-$look")
+        computer.frame("t" to "push", "seq" to 1, "channel" to "inf:cards", "payload" to JsonArray(emptyList()))
+        until {
+            computer.answer(JsonArray(emptyList()))
+            compose.onAllNodesWithTag("last-turn-older-card", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        picture("home-message-box-no-card-$look")
         compose.onNodeWithTag("last-turn").performClick()
         val oldest = page["rounds"].list.last()
         until { computer.answer(); compose.onAllNodesWithTag("conversation-round-${oldest["id"].text}").fetchSemanticsNodes().isNotEmpty() }

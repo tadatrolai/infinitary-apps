@@ -470,7 +470,7 @@ internal fun NewCardNotice(notice: PhoneNotice, haze: HazeState, frosted: Boolea
     }
 }
 
-/** Home: the stage's row of cards and, under it, the message box with its last two rounds. */
+/** Home: the stage's row of cards and, under it, the message box with its last two rounds, or the newest alone over a card. */
 @Composable
 private fun HomeColumn(
     session: PhoneSession,
@@ -489,7 +489,7 @@ private fun HomeColumn(
 ) {
     Column(modifier.fillMaxHeight().imePadding()) {
         HomeStage(session, stage, bodies, scene, focus, Modifier.weight(1f), panels, pagerKeys)
-        MessageBox(session, draft, focus, haze, frosted, over, openConversation)
+        MessageBox(session, draft, focus, cardUp = stage.isNotEmpty(), haze, frosted, over, openConversation)
     }
 }
 
