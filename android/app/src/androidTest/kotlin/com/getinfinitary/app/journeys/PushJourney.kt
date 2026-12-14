@@ -60,7 +60,7 @@ class PushJourney : CardLayoutJourney() {
         picture("push-ask")
         tap(By.res("push-turn-on"))
         // Android 13 and later asks its own question once the person says Turn on.
-        waitFor(By.res(ALLOW), WAIT_MS)?.click()
+        waitFor(By.res(ALLOW), WAIT_MS) // Diagnostic: the one tap is dropped.
 
         // The phone asked the stand-in relay for a grant; FCM's service hands the app the grant the relay sent.
         deliver("grant")
