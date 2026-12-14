@@ -12,7 +12,9 @@ import { ANDROID_KIT_FIXTURES, keepGenerated } from "./phone-android.ts";
  * so the phone package's tests replay real readings (`PhoneConversationTests`). `takeBack` is a second conversation
  * where a message was replaced before any turn read it and the replacement was then taken back (INF-6763's plan,
  * part 3; `PhoneTakeBackTests`). `sent` is a third, where the captain sent a long paste with a message and pictures
- * and a paste on lines under a card (INF-7521's plan, parts 2 and 3; `PhoneSentTests`).
+ * and a paste on lines under a card (INF-7521's plan, parts 2 and 3; `PhoneSentTests`). `notePressed` is the first
+ * conversation as a phone reads it on each side of the captain's Got it on a note, for the Android Conversation that
+ * reads again when the strip's page changes (INF-13078; `PhoneSessionStripTest`, `PhoneScreensTest`).
  */
 const OUT = join(REPO_ROOT, "ios/Infinitary/InfinitaryKit/Tests/InfinitaryKitTests/Fixtures/PhoneConversation.generated.json");
 
@@ -100,7 +102,12 @@ try {
     tick();
     const note = cards.addFirstmateCard({ title: "Usage this week", body: "<p>Light so far.</p>", actions: [] });
     tick();
+    // A phone's reads: the cards, the strip's two rounds and the sheet's page of the default size. The press sends no
+    // message, so the last turn is the same on both sides.
+    const asPhoneReads = () => ({ cards: cards.snapshot(), strip: readConversation(db, { limit: 2 }), page: readConversation(db) });
+    const beforePress = { lastTurn: tasks.capture.lastTurn(), ...asPhoneReads() };
     cards.pressNote(cards.shown(note) as Card);
+    const afterPress = asPhoneReads();
     // A card still waiting on the captain: it is no round, and the Cards view lists it from the cards the phone holds.
     crewCard("waiting", "Which project goes first?");
     message("ask-2", "also remind me to check usage on friday", {
@@ -216,6 +223,8 @@ try {
       cards: cards.snapshot(),
       takeBack: { lastTurn: back.capture.lastTurn(), strip: readConversation(backDb, { limit: 2 }) },
       sent,
+      // Last, so the stable stand-ins numbered by first appearance above stay as they were.
+      notePressed: { before: beforePress, after: afterPress },
     };
     // The core draws card ids and offer ids at random; each gets a stable stand-in, the same one wherever it recurs.
     const stable = new Map<string, string>();
