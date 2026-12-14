@@ -339,6 +339,8 @@ private fun CardPage(session: PhoneSession, card: PhoneCard, shown: Boolean, kee
     // A part of the body, such as the map, opened live in its cover where it stood; the body it hands its place back to.
     var expansion by rememberSaveable(stateSaver = CardPlaceSaver) { mutableStateOf<PhoneCardPlace?>(null) }
     val drawnBody = remember { AtomicReference<CardBody?>() }
+    // What the body this page last composed was built for, or null for none.
+    val bodyBuiltFor = remember { AtomicReference<List<Any?>?>() }
     val density = LocalDensity.current.density
     // The body's height reaches Home's frost in the same change that grows the WebView, so no frame draws a body
     // taller than the GPU's largest texture under the frost.
@@ -575,8 +577,15 @@ private fun CardPage(session: PhoneSession, card: PhoneCard, shown: Boolean, kee
             // send. The computer gives a card a new offer whenever anything it shows changes, so a new offer, lifecycle,
             // ending or marks build the body again; the drafts' fill carries the answers already given across.
             // A card past the cap holds its body's last height with no page, so the row keeps its place without a WebView.
+            val bodyKey = listOf(card.offerId, card.lifecycleId, card.body, card.actions, card.isPast, card.value["changes"], dark, colorTheme, WebRenderer.generation)
+            val builds = bodyKey.takeIf { drawsBody }
+            // The body takes the window's focus at the person's tap (`PressWebView`). When a focused view goes, Android hands
+            // focus to the first focusable view, here the reply field, whose focus raises the keyboard unasked and squeezes
+            // the card. This composition runs before the old body goes, so a body built again or held drops its focus here,
+            // and in touch mode clearFocus hands it to nothing; from a hardware keyboard, focus moves on as before.
+            if (bodyBuiltFor.getAndSet(builds) != builds) drawnBody.get()?.takeIf { it.isInTouchMode && it.hasFocus() }?.clearFocus()
             if (!keepsBody) Box(Modifier.fillMaxWidth().height(bodyHeight).testTag("card-body-held"))
-            else if (CardBody.supported) key(card.offerId, card.lifecycleId, card.body, card.actions, card.isPast, card.value["changes"], dark, colorTheme, WebRenderer.generation) { AndroidView(
+            else if (CardBody.supported) key(*bodyKey.toTypedArray()) { AndroidView(
                 modifier = Modifier.fillMaxWidth().height(bodyHeight).padding(horizontal = PhoneTheme.space4).testTag("card-body"),
                 factory = { viewContext ->
                     CardBody(viewContext, card, dark, colorTheme, drafts.fill(card.id), object : CardBody.Events {
