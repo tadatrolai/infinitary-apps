@@ -585,7 +585,7 @@ private fun CardPage(session: PhoneSession, card: PhoneCard, shown: Boolean, kee
             // and in touch mode clearFocus hands it to nothing; from a hardware keyboard, focus moves on as before.
             if (bodyBuiltFor.getAndSet(builds) != builds) drawnBody.get()?.takeIf { it.isInTouchMode && it.hasFocus() }?.clearFocus()
             if (!keepsBody) Box(Modifier.fillMaxWidth().height(bodyHeight).testTag("card-body-held"))
-            else if (CardBody.supported) key(*bodyKey.toTypedArray()) { AndroidView(
+            else if (CardBody.supported) key(bodyKey) { AndroidView(
                 modifier = Modifier.fillMaxWidth().height(bodyHeight).padding(horizontal = PhoneTheme.space4).testTag("card-body"),
                 factory = { viewContext ->
                     CardBody(viewContext, card, dark, colorTheme, drafts.fill(card.id), object : CardBody.Events {
