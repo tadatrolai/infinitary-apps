@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.accessibility.AccessibilityManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -174,6 +175,9 @@ class CardBody(
             // The opaque frame never reaches native code, even if a WebView gave it the listener.
             if (isMainFrame) receive(message, reply)
         }
+        val enabled = context.getSystemService(AccessibilityManager::class.java)?.isEnabled == true
+        diag("priming=$diagnosisPrime accessibility enabled=$enabled")
+        if (diagnosisPrime && enabled) getAccessibilityNodeProvider()
         loadDataWithBaseURL("$ORIGIN/card/", PAGE, "text/html", "utf-8", null)
     }
 
@@ -354,6 +358,8 @@ class CardBody(
         const val ORIGIN = "https://appassets.androidplatform.net"
         private const val TAG = "CardBody"
         private var bornBodies = 0
+        /** Diagnosis only: whether a body starts its accessibility before its page loads. */
+        @Volatile var diagnosisPrime = true
         private val SOUND = Regex("^app-frame://media/[A-Za-z0-9_-]{1,64}-[0-9a-f]{32}\\.(m4a|mp3|wav)$")
 
         /**

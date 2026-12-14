@@ -23,55 +23,61 @@ class CardBodyDrawDiagnosis : TalkJourney() {
     @Test fun planBodyDrawsEveryTime() {
         launchJoined()
         val outcomes = mutableListOf<String>()
-        var misses = 0
         var shapeOfRead = false
-        repeat(ROUNDS) { round ->
+        val phaseMisses = mutableMapOf("unprimed" to 0, "primed" to 0)
+        repeat(UNPRIMED + PRIMED) { round ->
+            val primed = round >= UNPRIMED
+            val phase = if (primed) "primed" else "unprimed"
+            CardBody.diagnosisPrime = primed
             val google = home("google-question-card")
             showCard(google.getString("title"))
             val question = google.getString("question")
             val googleRead = soon(20_000) { device.hasObject(By.text(question)) || allWords().any { it.first == question } }
-            log("round $round: google body ${if (googleRead) "read" else "MISSING"}")
+            log("round $round ($phase): google body ${if (googleRead) "read" else "MISSING"}")
             for (id in strings(google.getJSONArray("actions"))) runCatching { reveal(By.res("card-action-$id"), "the button for $id") }
 
             val plan = home("plan-careful-card")
             val first = strings(plan.getJSONArray("approaches"))[0]
-            log("round $round: plan raised")
+            log("round $round ($phase): plan raised")
             showCard(plan.getString("title"))
             val start = SystemClock.uptimeMillis()
             val read = soon(10_000) { planRead(first) }
-            log("round $round: plan body ${if (read) "read after ${SystemClock.uptimeMillis() - start} ms" else "MISSING after 10 s"}")
+            log("round $round ($phase): plan body ${if (read) "read after ${SystemClock.uptimeMillis() - start} ms" else "MISSING after 10 s"}")
             if (read && !shapeOfRead) {
                 shapeOfRead = true
                 shape("round $round plan read")
             }
             if (!read) {
+                phaseMisses[phase] = phaseMisses.getValue(phase) + 1
                 shape("round $round plan missing")
-                val order = WAYS.indices.map { WAYS[(it + misses) % WAYS.size] } + "clear-java-cache"
-                misses += 1
                 var revived: String? = null
-                for (way in order) {
-                    if (way == "clear-java-cache") bodies().forEach { body -> log("round $round: before clearing, provider says ${providerSummary(body)}") }
+                for (way in listOf("host-title", "host-child")) {
                     log("round $round: trying $way")
                     bodies().forEach { body -> instrumentation.runOnMainSync { poke(body, way) } }
                     if (soon(5_000) { planRead(first) }) { revived = way; break }
-                    log("round $round: $way did not bring it back; provider says ${bodies().joinToString { providerSummary(it).lineSequence().first() }}")
+                    log("round $round: $way did not bring it back")
                 }
-                log("round $round: ${if (revived != null) "REVIVED by $revived (first tried ${order[0]})" else "nothing revived it (first tried ${order[0]})"}")
+                log("round $round: ${if (revived != null) "REVIVED by $revived" else "nothing revived it"}")
                 if (revived != null) shape("round $round plan after $revived")
-                outcomes += "round $round plan missing, ${revived?.let { "revived by $it" } ?: "never revived"} (first tried ${order[0]})"
+                outcomes += "round $round ($phase) plan missing, ${revived?.let { "revived by $it" } ?: "never revived"}"
             }
 
             val batch = home("batch-setup-card")
             showCard(batch.getString("title"))
             val rows = soon(10_000) { listOf("alpha-service", "beta-cli").all { project -> device.hasObject(By.clazz("android.widget.CheckBox").textStartsWith(project)) } }
-            log("round $round: batch rows ${if (rows) "read" else "MISSING"}")
+            log("round $round ($phase): batch rows ${if (rows) "read" else "MISSING"}")
             if (!rows) {
+                phaseMisses[phase] = phaseMisses.getValue(phase) + 1
                 shape("round $round batch missing")
-                outcomes += "round $round batch missing"
+                bodies().forEach { body -> instrumentation.runOnMainSync { poke(body, "host-child") } }
+                val back = soon(5_000) { listOf("alpha-service", "beta-cli").all { project -> device.hasObject(By.clazz("android.widget.CheckBox").textStartsWith(project)) } }
+                log("round $round: batch rows ${if (back) "REVIVED by host-child" else "not revived by host-child"}")
+                outcomes += "round $round ($phase) batch missing, ${if (back) "revived by host-child" else "never revived"}"
             }
         }
+        log("misses by phase: $phaseMisses over $UNPRIMED unprimed and $PRIMED primed rounds")
         // Always fails, so the runner keeps this job's logcat.
-        fail("Diagnosis done: ${outcomes.size} misses in $ROUNDS rounds: $outcomes")
+        fail("Diagnosis done: misses by phase $phaseMisses ($UNPRIMED unprimed, $PRIMED primed rounds): $outcomes")
     }
 
     private fun planRead(words: String) = pageParts().any { it.words == words || it.words.startsWith("$words ") }
@@ -104,6 +110,7 @@ class CardBodyDrawDiagnosis : TalkJourney() {
             "visibility" -> { body.visibility = View.INVISIBLE; body.post { body.visibility = View.VISIBLE } }
             "host-title" -> body.evaluateJavascript("document.title = 'Card ' + Date.now()", null)
             "frame-title" -> body.evaluateJavascript("(function(){ var f = document.querySelector('iframe'); if (f) f.title = f.title === 'Card body' ? 'Card body ' : 'Card body'; })()", null)
+            "host-child" -> body.evaluateJavascript("(function(){ var s = document.createElement('span'); s.textContent = 'x'; s.style.cssText = 'position:absolute;opacity:0'; document.body.appendChild(s); setTimeout(function(){ s.remove(); }, 500); })()", null)
             "clear-java-cache" -> { log("cleared: ${clearJavaCache(body)}"); body.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) }
         }
     }
@@ -188,7 +195,8 @@ class CardBodyDrawDiagnosis : TalkJourney() {
 
     private companion object {
         const val TAG = "BodyDiagnosis"
-        const val ROUNDS = 20
+        const val UNPRIMED = 12
+        const val PRIMED = 30
         val WAYS = listOf("host-title", "frame-title", "host-dom", "invalidate", "content-changed", "pause-resume", "hide-show-a11y", "visibility")
     }
 }
