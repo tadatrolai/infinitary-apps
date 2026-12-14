@@ -46,10 +46,11 @@ class CardBodyDrawDiagnosis : TalkJourney() {
             }
             if (!read) {
                 shape("round $round plan missing")
-                val order = WAYS.indices.map { WAYS[(it + misses) % WAYS.size] }
+                val order = WAYS.indices.map { WAYS[(it + misses) % WAYS.size] } + "clear-java-cache"
                 misses += 1
                 var revived: String? = null
                 for (way in order) {
+                    if (way == "clear-java-cache") bodies().forEach { body -> log("round $round: before clearing, provider says ${providerSummary(body)}") }
                     log("round $round: trying $way")
                     bodies().forEach { body -> instrumentation.runOnMainSync { poke(body, way) } }
                     if (soon(5_000) { planRead(first) }) { revived = way; break }
@@ -101,7 +102,38 @@ class CardBodyDrawDiagnosis : TalkJourney() {
                 body.post { body.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO }
             }
             "visibility" -> { body.visibility = View.INVISIBLE; body.post { body.visibility = View.VISIBLE } }
+            "host-title" -> body.evaluateJavascript("document.title = 'Card ' + Date.now()", null)
+            "frame-title" -> body.evaluateJavascript("(function(){ var f = document.querySelector('iframe'); if (f) f.title = f.title === 'Card body' ? 'Card body ' : 'Card body'; })()", null)
+            "clear-java-cache" -> { log("cleared: ${clearJavaCache(body)}"); body.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) }
         }
+    }
+
+    /** Empties the node cache Chromium keeps on the Java side, found by its type, as no public call does. */
+    private fun clearJavaCache(body: CardBody): String {
+        val provider = body.accessibilityNodeProvider ?: return "no provider"
+        fun fieldsOf(of: Any): List<java.lang.reflect.Field> {
+            val out = mutableListOf<java.lang.reflect.Field>()
+            var type: Class<*>? = of.javaClass
+            while (type != null && type != Any::class.java) { out += type.declaredFields; type = type.superclass }
+            return out
+        }
+        val said = mutableListOf<String>()
+        fun clearIn(holder: Any) {
+            for (field in fieldsOf(holder)) {
+                if (!android.util.SparseArray::class.java.isAssignableFrom(field.type)) continue
+                runCatching {
+                    field.isAccessible = true
+                    val cache = field.get(holder) as? android.util.SparseArray<*> ?: return@runCatching
+                    said += "${holder.javaClass.name}.${field.name} held ${cache.size()}"
+                    cache.clear()
+                }.onFailure { said += "failed on ${field.name}: $it" }
+            }
+        }
+        clearIn(provider)
+        for (field in fieldsOf(provider)) {
+            runCatching { field.isAccessible = true; field.get(provider) }.getOrNull()?.let { if (it !is String && it !is Number && it !is Boolean) clearIn(it) }
+        }
+        return said.joinToString("; ").ifEmpty { "no cache found in ${provider.javaClass.name}" }
     }
 
     /** What Chromium's own provider holds in this process: nodes, nodes with words, the first words, and its top levels. */
@@ -156,7 +188,7 @@ class CardBodyDrawDiagnosis : TalkJourney() {
 
     private companion object {
         const val TAG = "BodyDiagnosis"
-        const val ROUNDS = 16
-        val WAYS = listOf("host-dom", "invalidate", "content-changed", "pause-resume", "hide-show-a11y", "visibility")
+        const val ROUNDS = 20
+        val WAYS = listOf("host-title", "frame-title", "host-dom", "invalidate", "content-changed", "pause-resume", "hide-show-a11y", "visibility")
     }
 }
