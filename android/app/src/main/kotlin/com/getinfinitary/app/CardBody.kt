@@ -359,7 +359,7 @@ class CardBody(
         private const val TAG = "CardBody"
         private var bornBodies = 0
         /** Diagnosis only: whether a body starts its accessibility before its page loads. */
-        @Volatile var diagnosisPrime = true
+        @Volatile var diagnosisPrime = false
         private val SOUND = Regex("^app-frame://media/[A-Za-z0-9_-]{1,64}-[0-9a-f]{32}\\.(m4a|mp3|wav)$")
 
         /**
