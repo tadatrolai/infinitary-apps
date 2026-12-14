@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,14 +74,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.getinfinitary.kit.PhoneCard
+import com.getinfinitary.kit.PhoneCardDeparture
 import com.getinfinitary.kit.PhoneCardDrafts
 import com.getinfinitary.kit.PhoneCardFile
 import com.getinfinitary.kit.PhoneCardPlace
@@ -92,6 +99,7 @@ import com.getinfinitary.kit.PhoneIntent
 import com.getinfinitary.kit.PhoneIntentLedger
 import com.getinfinitary.kit.PhoneJson
 import com.getinfinitary.kit.PhoneMessages
+import com.getinfinitary.kit.PhoneNewWalk
 import com.getinfinitary.kit.PhoneReach
 import com.getinfinitary.kit.PhoneSentFile
 import com.getinfinitary.kit.PhoneSentLine
@@ -288,6 +296,28 @@ private fun CardRow(
         val kept = stage.indices.filter { abs(it - pager.currentPage) <= neighbours || (shownIndex >= 0 && abs(it - shownIndex) <= neighbours) }
         keeper?.keep(only = kept.map { stage[it].id }.toSet())
     }
+    // "N new" (`PhoneNewWalk`): a card is new until its sighting goes, or, for a panel's card, until it first shows.
+    var walk by remember { mutableStateOf(PhoneNewWalk()) }
+    val isNew: (PhoneCard) -> Boolean = { card -> card.panelEntryId?.let { panels?.isNew(it) == true } ?: !card.currentUpdateSeen }
+    // The card that comes up when the shown one leaves the row, by the Mac's rule (`PhoneCardDeparture`). It is read in the
+    // composition that first lacks the shown card, against the row the last one kept, and the pager takes it at its next
+    // measure, so the card that slid into the shown one's place never draws in front, nor counts as read.
+    val ids = stage.map { it.id }
+    val before = remember { RowBefore() }
+    var departing = false
+    before.shown?.takeIf { it !in ids }?.let { left ->
+        val up = PhoneCardDeparture.comesUp(left, before.ids, ids) { id -> stage.firstOrNull { it.id == id }?.let(isNew) == true }
+        val index = up?.let(ids::indexOf) ?: -1
+        if (index >= 0 && index != pager.currentPage) { pager.requestScrollToPage(index); departing = true }
+    }
+    SideEffect { before.ids = ids; before.shown = stage.getOrNull(pager.currentPage)?.id }
+    val current = stage.getOrNull(pager.currentPage)
+    fun showNew() {
+        val press = walk.press(stage, current, isNew) ?: return
+        walk = press.walk
+        val index = stage.indexOfFirst { it.id == press.card.id }
+        if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
+    }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         HorizontalPager(
             state = pager,
@@ -302,23 +332,64 @@ private fun CardRow(
             key(card.id) {
                 // A panel's card is drawn by its panel's card view, and only while it is the card shown.
                 if (card.panelEntryId != null && panels != null) PanelCardPage(panels, card.id, shown = pager.currentPage == index)
-                else CardPage(session, card, shown = pager.currentPage == index, keepsBody = abs(pager.currentPage - index) <= neighbours, bodies, keeper)
+                else CardPage(
+                    session, card, shown = pager.currentPage == index, keepsBody = abs(pager.currentPage - index) <= neighbours, bodies, keeper,
+                    atRest = !departing && pager.settledPage == index && !pager.isScrollInProgress, onRead = { walk = walk.reading(card) },
+                )
             }
         }
         if (stage.size > 1) {
-            Row(Modifier.height(48.dp).testTag("card-pager"), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { turn(-1) }) {
-                    Icon(PhoneIcons.chevronLeft, contentDescription = null, tint = palette.secondary, modifier = Modifier.size(18.dp))
+            // "N new" sits beside the chevrons, outside their centred group, so they never move under a finger as it comes and goes.
+            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.fillMaxHeight().testTag("card-pager"), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { turn(-1) }) {
+                        Icon(PhoneIcons.chevronLeft, contentDescription = null, tint = palette.secondary, modifier = Modifier.size(18.dp))
+                    }
+                    Text(
+                        PhoneMessages.`phoneCardsPagerPosition`(`position` = (pager.currentPage + 1).toString(), `total` = stage.size.toString()),
+                        style = PhoneFonts.mono, color = palette.secondary,
+                    )
+                    IconButton(onClick = { turn(1) }) {
+                        Icon(PhoneIcons.chevronRight, contentDescription = null, tint = palette.secondary, modifier = Modifier.size(18.dp))
+                    }
                 }
-                Text(
-                    PhoneMessages.`phoneCardsPagerPosition`(`position` = (pager.currentPage + 1).toString(), `total` = stage.size.toString()),
-                    style = PhoneFonts.mono, color = palette.secondary,
-                )
-                IconButton(onClick = { turn(1) }) {
-                    Icon(PhoneIcons.chevronRight, contentDescription = null, tint = palette.secondary, modifier = Modifier.size(18.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (walk.unshown(stage, current, isNew).isNotEmpty()) NewCards(walk.fresh(stage, current, isNew).size, ::showNew)
                 }
             }
         }
+    }
+}
+
+/** The row and its shown card as the last composition of Home's row left them, which no composition reads as state. */
+private class RowBefore {
+    var ids: List<String> = emptyList()
+    var shown: String? = null
+}
+
+/**
+ * "N new" beside the pager: the count of new cards besides the shown one, in the stack's badge look, as a press that shows
+ * the next one (`PhoneNewWalk`). Its words are read whole, so a screen reader says the count rather than spelling it.
+ */
+@Composable
+private fun NewCards(count: Int, onPress: () -> Unit) {
+    val palette = LocalPalette.current
+    val words = PhoneMessages.`uiCardStackNew`(`count` = count)
+    Box(
+        Modifier.testTag("card-new").heightIn(min = 48.dp).clip(RoundedCornerShape(PhoneTheme.controlRadius))
+            .clickable(role = Role.Button, onClick = onPress)
+            // A pressable node with a description and children of its own hands the description to a stand-in child,
+            // away from its tag. Clearing the label's own words keeps the tag, the press and the words on one node,
+            // which a test finds and a screen reader reads once. It sits inside the press, which it would clear.
+            .clearAndSetSemantics { contentDescription = words }
+            .padding(horizontal = PhoneTheme.space2),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            words.uppercase(), style = PhoneFonts.micro, fontWeight = FontWeight.Medium, color = palette.accent, maxLines = 1, softWrap = false,
+            modifier = Modifier.background(palette.accentDim, RoundedCornerShape(6.dp)).padding(horizontal = PhoneTheme.space2, vertical = 3.dp),
+        )
     }
 }
 
@@ -327,7 +398,10 @@ private fun CardRow(
  * thread. A choice, a reply and putting the card aside show at the tap; a refusal takes them back with the computer's words.
  */
 @Composable
-private fun CardPage(session: PhoneSession, card: PhoneCard, shown: Boolean, keepsBody: Boolean, bodies: MutableMap<String, Int>, keeper: CardBodyKeeper?) {
+private fun CardPage(
+    session: PhoneSession, card: PhoneCard, shown: Boolean, keepsBody: Boolean, bodies: MutableMap<String, Int>, keeper: CardBodyKeeper?,
+    atRest: Boolean = shown, onRead: () -> Unit = {},
+) {
     val palette = LocalPalette.current
     val dark = LocalDark.current
     val colorTheme = LocalColorTheme.current
@@ -347,6 +421,9 @@ private fun CardPage(session: PhoneSession, card: PhoneCard, shown: Boolean, kee
     val density = LocalDensity.current.density
     // The body's height reaches Home's frost in the same change that grows the WebView, so no frame draws a body
     // taller than the GPU's largest texture under the frost.
+    // The body view that drew, while the card still holds it: a body built again, or put down and built later, draws again
+    // before the card counts as drawn.
+    var drewBody by remember { mutableStateOf<CardBody?>(null) }
     val bodyDrawn: (Int) -> Unit = { bodies[card.id] = (it * density).toInt(); height = it }
     val drawsBody = keepsBody && CardBody.supported
     // Whether the page still keeps its body as the body is let go: a page that leaves with Home parks it, one that stops
@@ -410,12 +487,20 @@ private fun CardPage(session: PhoneSession, card: PhoneCard, shown: Boolean, kee
     // Its sound clip stops when the card leaves the front, ends or goes.
     LaunchedEffect(shown, card.isPast) { if (!shown || card.isPast) CardSound.stop(card.id) }
     DisposableEffect(card.id) { onDispose { CardSound.stop(card.id) } }
-    // As on the iPhone, a card shown while out of reach reads its thread and is marked seen once the computer is back.
+    // As on the iPhone, a card shown while out of reach reads its thread once the computer is back.
     LaunchedEffect(shown, inReach) {
         if (!shown || !inReach) return@LaunchedEffect
-        session.markSeen(card)
         runCatching { session.readThread(card.id) }
     }
+    // A card is read once its body drew while it was shown at rest in the app in front (INF-7399): a card a press or a
+    // swipe passes before it draws was never read. A phone whose WebView cannot draw a body reads the card at rest.
+    // Read out of reach, it is marked seen once the computer is back, if it is still shown.
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val drew = !CardBody.supported || drewBody != null
+    val read = atRest && drew && resumed && !card.isPast
+    val reads by rememberUpdatedState(onRead)
+    LaunchedEffect(read, card.currentUpdateId) { if (read) reads() }
+    LaunchedEffect(read, inReach, card.currentUpdateId) { if (read && inReach) session.markSeen(card) }
 
     fun submission(): JsonElement = card.submission(reading, fresh = reading != null)
 
@@ -617,8 +702,10 @@ private fun CardPage(session: PhoneSession, card: PhoneCard, shown: Boolean, kee
             modifier = Modifier.onPlaced { bodyTop[0] = it.positionInParent().y }
                 .fillMaxWidth().height(bodyHeight).padding(horizontal = PhoneTheme.space4).testTag("card-body"),
             factory = { viewContext ->
+                // The body this page draws, a parked one taken back included, so its drawn signal names it.
+                var made: CardBody? = null
                 val events = object : CardBody.Events {
-                    override fun drawn(height: Int) { bodyDrawn(height) }
+                    override fun drawn(height: Int) { bodyDrawn(height); drewBody = made }
                     override fun answers(reading: JsonElement) {
                         bodyRead(reading)
                         if (!card.isPast) reading["answers"]?.let { drafts.read(card.id, it) }
@@ -641,11 +728,15 @@ private fun CardPage(session: PhoneSession, card: PhoneCard, shown: Boolean, kee
                     }
                 }
                 // A body parked while another tab showed comes back as it was; its draft stayed attached while it waited.
-                val body = keeper?.take(card.id, bodyKey)?.also { it.rebind(events, scope) }
+                // Its rebind hands over what it drew at once, so `made` names it first and the card counts it as drawn.
+                val parked = keeper?.take(card.id, bodyKey)
+                val body = parked
                     ?: CardBody(viewContext, card, dark, colorTheme, drafts.fill(card.id), events, scope, CardBody.assets(viewContext, session), session).also { body ->
                         // Every body of a live card writes its answers to the card's draft and takes another screen's picks.
                         if (!card.isPast) body.detach = drafts.attach(card.id) { body.fill(it) }
                     }
+                made = body
+                parked?.rebind(events, scope)
                 keeper?.drawing(card.id, body)
                 drawnBody.set(body)
                 body
@@ -653,6 +744,7 @@ private fun CardPage(session: PhoneSession, card: PhoneCard, shown: Boolean, kee
             // A card its author ended keeps its offer, so the same body stays and only stops its live reads.
             update = { it.declare(card) },
             onRelease = { body ->
+                if (drewBody === body) drewBody = null
                 drawnBody.compareAndSet(body, null)
                 if (keeper?.park(card.id, bodyKey, body, wanted = keeps) != true) { body.detach?.invoke(); body.close() }
             },
