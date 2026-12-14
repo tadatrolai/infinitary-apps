@@ -141,8 +141,9 @@ class PushJourney : CardLayoutJourney() {
     private fun allowNotifications() {
         var allow = waitFor(By.res(ALLOW), WAIT_MS)
         val deadline = SystemClock.uptimeMillis() + WAIT_MS
+        var taps = 0 // Diagnostic: the first tap is dropped.
         while (allow != null && !notificationsAllowed() && SystemClock.uptimeMillis() < deadline) {
-            allow.click()
+            if (taps++ > 0) allow.click()
             waitForGone(By.res(ALLOW), RETAP_MS)
             allow = device.findObject(By.res(ALLOW))
         }
