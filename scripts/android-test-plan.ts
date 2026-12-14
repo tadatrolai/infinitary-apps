@@ -70,6 +70,9 @@ export const ANDROID_PARTS = [
   { name: "sent-rows", test: "com.getinfinitary.app.journeys.SentRowsJourney", iphone: "sent-rows", owns: [TALK_JOURNEY] },
   { name: "panels", test: "com.getinfinitary.app.journeys.PanelsTabJourney", iphone: "panels", owns: [TALK_JOURNEY] },
   { name: "panels-files", test: "com.getinfinitary.app.journeys.PanelFilesJourney", iphone: "panels-files", owns: [TALK_JOURNEY] },
+  // A card body read whole through accessibility each time a new body follows a closed one: an Android-only device
+  // check, as Android System WebView's accessibility tree is the boundary it proves.
+  { name: "card-body-read", test: "com.getinfinitary.app.journeys.CardBodyReadJourney", owns: [TALK_JOURNEY] },
   { name: "project-filter", test: "com.getinfinitary.app.journeys.ProjectFilterJourney", iphone: "project-filter" },
   { name: "tasks-rest", test: "com.getinfinitary.app.journeys.TasksRestJourney", iphone: "tasks-rest" },
   { name: "talk-drafts", test: "com.getinfinitary.app.journeys.TalkDraftsJourney", iphone: "talk-drafts" },
