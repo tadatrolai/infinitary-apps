@@ -1,23 +1,30 @@
 package com.getinfinitary.app.journeys
 
-import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.SystemClock
-import android.util.Base64
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
+import com.getinfinitary.app.CardBody
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.ByteArrayOutputStream
 
-/** Diagnosis only (tmp branch): pages from Google's card to the plan card again and again, logging each body's birth. */
+/** Diagnosis only (tmp branch): pages from Google's card to the plan card again and again; at a miss, tries one way back at a time. */
 @RunWith(AndroidJUnit4::class)
 class CardBodyDrawDiagnosis : TalkJourney() {
     @Test fun planBodyDrawsEveryTime() {
         launchJoined()
         val outcomes = mutableListOf<String>()
+        var misses = 0
+        var shapeOfRead = false
         repeat(ROUNDS) { round ->
             val google = home("google-question-card")
             showCard(google.getString("title"))
@@ -31,31 +38,36 @@ class CardBodyDrawDiagnosis : TalkJourney() {
             log("round $round: plan raised")
             showCard(plan.getString("title"))
             val start = SystemClock.uptimeMillis()
-            val read = soon(20_000) { planRead(first) }
-            log("round $round: plan body ${if (read) "read after ${SystemClock.uptimeMillis() - start} ms" else "MISSING after 20 s"}")
+            val read = soon(10_000) { planRead(first) }
+            log("round $round: plan body ${if (read) "read after ${SystemClock.uptimeMillis() - start} ms" else "MISSING after 10 s"}")
+            if (read && !shapeOfRead) {
+                shapeOfRead = true
+                shape("round $round plan read")
+            }
             if (!read) {
-                diagnose("round $round plan")
-                val later = soon(20_000) { planRead(first) }
-                log("round $round: after 20 s more, plan body ${if (later) "read" else "still MISSING"}")
-                if (!later) {
-                    cardScroller()?.let { scroller ->
-                        val box = scroller.visibleBounds
-                        device.swipe(box.centerX(), box.centerY() + 60, box.centerX(), box.centerY() - 60, 20)
-                        SystemClock.sleep(1_000)
-                        device.swipe(box.centerX(), box.centerY() - 60, box.centerX(), box.centerY() + 120, 20)
-                    }
-                    val nudged = soon(10_000) { planRead(first) }
-                    log("round $round: after a scroll, plan body ${if (nudged) "read" else "still MISSING"}")
-                    diagnose("round $round plan after scroll")
+                shape("round $round plan missing")
+                val order = WAYS.indices.map { WAYS[(it + misses) % WAYS.size] }
+                misses += 1
+                var revived: String? = null
+                for (way in order) {
+                    log("round $round: trying $way")
+                    bodies().forEach { body -> instrumentation.runOnMainSync { poke(body, way) } }
+                    if (soon(5_000) { planRead(first) }) { revived = way; break }
+                    log("round $round: $way did not bring it back; provider says ${bodies().joinToString { providerSummary(it).lineSequence().first() }}")
                 }
-                outcomes += "round $round plan missing"
+                log("round $round: ${if (revived != null) "REVIVED by $revived (first tried ${order[0]})" else "nothing revived it (first tried ${order[0]})"}")
+                if (revived != null) shape("round $round plan after $revived")
+                outcomes += "round $round plan missing, ${revived?.let { "revived by $it" } ?: "never revived"} (first tried ${order[0]})"
             }
 
             val batch = home("batch-setup-card")
             showCard(batch.getString("title"))
-            val rows = soon(20_000) { listOf("alpha-service", "beta-cli").all { project -> device.hasObject(By.clazz("android.widget.CheckBox").textStartsWith(project)) } }
+            val rows = soon(10_000) { listOf("alpha-service", "beta-cli").all { project -> device.hasObject(By.clazz("android.widget.CheckBox").textStartsWith(project)) } }
             log("round $round: batch rows ${if (rows) "read" else "MISSING"}")
-            if (!rows) { diagnose("round $round batch"); outcomes += "round $round batch missing" }
+            if (!rows) {
+                shape("round $round batch missing")
+                outcomes += "round $round batch missing"
+            }
         }
         // Always fails, so the runner keeps this job's logcat.
         fail("Diagnosis done: ${outcomes.size} misses in $ROUNDS rounds: $outcomes")
@@ -65,33 +77,86 @@ class CardBodyDrawDiagnosis : TalkJourney() {
 
     private fun log(line: String) { Log.i(TAG, line) }
 
-    private fun diagnose(where: String) {
+    /** Every card body the app's resumed windows hold. */
+    private fun bodies(): List<CardBody> {
+        val found = mutableListOf<CardBody>()
+        fun collect(view: View) {
+            if (view is CardBody) found += view
+            if (view is ViewGroup) for (index in 0 until view.childCount) collect(view.getChildAt(index))
+        }
+        instrumentation.runOnMainSync {
+            for (activity in ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) collect(activity.window.decorView)
+        }
+        return found
+    }
+
+    private fun poke(body: CardBody, way: String) {
+        when (way) {
+            "host-dom" -> body.evaluateJavascript("document.body.setAttribute('data-ax-poke', String(Date.now()))", null)
+            "invalidate" -> { body.invalidate(); body.requestLayout() }
+            "content-changed" -> body.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+            "pause-resume" -> { body.onPause(); body.post { body.onResume() } }
+            "hide-show-a11y" -> {
+                body.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                body.post { body.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO }
+            }
+            "visibility" -> { body.visibility = View.INVISIBLE; body.post { body.visibility = View.VISIBLE } }
+        }
+    }
+
+    /** What Chromium's own provider holds in this process: nodes, nodes with words, the first words, and its top levels. */
+    private fun providerSummary(body: CardBody): String {
+        var summary = "unread"
+        instrumentation.runOnMainSync {
+            summary = runCatching {
+                val provider = body.accessibilityNodeProvider ?: return@runCatching "no provider"
+                val childId = AccessibilityNodeInfo::class.java.getDeclaredMethod("getChildId", Int::class.javaPrimitiveType)
+                var nodes = 0
+                val words = mutableListOf<String>()
+                val shape = StringBuilder()
+                fun walk(virtual: Int, depth: Int) {
+                    if (nodes > 400 || depth > 40) return
+                    val node = provider.createAccessibilityNodeInfo(virtual)
+                    if (node == null) { shape.append("${"  ".repeat(depth)}<null $virtual>\n"); return }
+                    nodes += 1
+                    val said = node.text?.toString()?.takeIf { it.isNotBlank() } ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+                    if (said != null) words += said.take(40)
+                    if (depth < 6) shape.append("${"  ".repeat(depth)}${node.className?.toString()?.substringAfterLast('.')} v=$virtual kids=${node.childCount} ${said?.take(30) ?: ""}\n")
+                    for (index in 0 until node.childCount) {
+                        val id = childId.invoke(node, index) as Long
+                        walk((id ushr 32).toInt(), depth + 1)
+                    }
+                }
+                walk(AccessibilityNodeProvider.HOST_VIEW_ID, 0)
+                "height=${body.height} nodes=$nodes worded=${words.size} first=${words.take(4)}\n$shape"
+            }.getOrElse { "failed: $it" }
+        }
+        return summary
+    }
+
+    /** The WebView's subtree as UiAutomation reads it, and as Chromium's provider holds it. */
+    private fun shape(where: String) {
         eachNode { node ->
-            if (node.className?.toString() == "android.webkit.WebView") {
-                val box = Rect().also(node::getBoundsInScreen)
-                log("$where: WebView node children=${node.childCount} bounds=$box visible=${node.isVisibleToUser}")
+            if (node.className?.toString() != "android.webkit.WebView") return@eachNode true
+            val lines = mutableListOf<String>()
+            fun walk(at: AccessibilityNodeInfo?, depth: Int) {
+                if (at == null || depth > 8 || lines.size > 120) return
+                val fresh = at.refresh()
+                val box = Rect().also(at::getBoundsInScreen)
+                val said = at.text?.toString()?.takeIf { it.isNotBlank() } ?: at.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+                lines += "${"  ".repeat(depth)}${at.className?.toString()?.substringAfterLast('.')} kids=${at.childCount} fresh=$fresh visible=${at.isVisibleToUser} $box ${said?.take(30) ?: ""}"
+                for (index in 0 until at.childCount) walk(at.getChild(index), depth + 1)
             }
-            true
+            walk(node, 0)
+            lines.chunked(30).forEachIndexed { index, chunk -> log("$where: uiautomation $index\n${chunk.joinToString("\n")}") }
+            false
         }
-        log("$where: parts ${pageParts().joinToString(" ; ").take(3_000)}")
-        val shot = instrumentation.uiAutomation.takeScreenshot() ?: return log("$where: no screenshot")
-        val title = device.findObject(By.res("card-title"))?.visibleBounds
-        val scroller = cardScroller()?.visibleBounds
-        if (title != null && scroller != null) {
-            val colors = HashSet<Int>()
-            for (y in title.bottom + 4 until scroller.bottom step 2) for (x in scroller.left + 8 until scroller.right - 8 step 2) {
-                if (x < shot.width && y < shot.height) colors += shot.getPixel(x, y)
-            }
-            log("$where: ${colors.size} colors under the title in the card ${scroller}")
-        }
-        val png = ByteArrayOutputStream().also { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        val text = Base64.encodeToString(png, Base64.NO_WRAP)
-        val chunks = text.chunked(3_000)
-        chunks.forEachIndexed { index, chunk -> Log.i(TAG, "png $where ${index + 1}/${chunks.size} $chunk") }
+        for (body in bodies()) providerSummary(body).lines().chunked(30).forEachIndexed { index, chunk -> log("$where: provider $index\n${chunk.joinToString("\n")}") }
     }
 
     private companion object {
         const val TAG = "BodyDiagnosis"
-        const val ROUNDS = 12
+        const val ROUNDS = 16
+        val WAYS = listOf("host-dom", "invalidate", "content-changed", "pause-resume", "hide-show-a11y", "visibility")
     }
 }
