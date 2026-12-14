@@ -452,7 +452,7 @@ A row marked pending names the feature tasks that build what its journey checks;
 | `cards-files` | `testCardFiles` | `CardsFilesJourney` |
 | `task-files` | `testTaskFiles` | `TaskFilesJourney` |
 | `cards-form` | `testCardForm` | `CardsFormJourney` |
-| `cards-media` | `testCardMediaAndBody` | Phase 1, pending INF-11839 |
+| `cards-media` | `testCardMediaAndBody` | `CardsMediaJourney` |
 | `address` | `testJoinByAddress` | `AddressJourney` |
 | `pick` | `testMenuPickSurvivesAWorkspaceRedraw` | `PickJourney` |
 | `cards-revise` | `testRevisionKeepsTheThreadShowing` | Phase 1, pending INF-11812, INF-11813 |
